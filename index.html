@@ -4,19 +4,19 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
 <meta name="theme-color" content="#10131b">
-<meta name="description" content="只在這台裝置保存圖片的私人圖片庫">
+<meta name="description" content="使用密碼與 AES-GCM 加密的私人圖片庫">
 <link rel="manifest" href="./manifest.webmanifest">
 <title>私人圖片庫</title>
 <style>
 :root{color-scheme:dark;--bg:#0b0e14;--panel:#141a24;--line:#273244;--muted:#9aa8bb;--accent:#8ab4ff}
 *{box-sizing:border-box}body{margin:0;background:linear-gradient(150deg,#101827,#090b10 55%);color:#edf3ff;font:16px system-ui,-apple-system,"Noto Sans TC",sans-serif;min-height:100vh}
-header{padding:26px 18px 18px;max-width:1100px;margin:auto}h1{font-size:26px;margin:0 0 6px}p{color:var(--muted);margin:0;line-height:1.6}
+header{padding:24px 18px 16px;max-width:1100px;margin:auto}h1{font-size:26px;margin:0 0 6px}p{color:var(--muted);margin:0;line-height:1.6}
 main{max-width:1100px;margin:auto;padding:0 16px 40px}
 .toolbar{display:flex;gap:10px;flex-wrap:wrap;margin:18px 0}
 button,.upload{border:1px solid var(--line);border-radius:13px;background:#1a2433;color:#edf3ff;padding:12px 15px;font:inherit;cursor:pointer}
-.primary{background:#315b9c;border-color:#4778bd}.danger{color:#ffb6b6}
+button:disabled{opacity:.5;cursor:not-allowed}.primary{background:#315b9c;border-color:#4778bd}.danger{color:#ffb6b6}
 .upload input{display:none}.search{flex:1;min-width:160px;background:#111824;border:1px solid var(--line);border-radius:13px;color:white;padding:12px 14px;font:inherit}
-.notice{background:#121b29;border:1px solid #26364d;border-radius:14px;padding:13px 15px;color:#c4d2e6;font-size:13px;line-height:1.6;margin-bottom:18px}
+.notice{background:#121b29;border:1px solid #26364d;border-radius:14px;padding:13px 15px;color:#c4d2e6;font-size:13px;line-height:1.65;margin-bottom:18px}
 .stats{color:var(--muted);font-size:13px;margin:8px 2px 14px}
 .grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(145px,1fr));gap:12px}
 .item{background:var(--panel);border:1px solid var(--line);border-radius:15px;overflow:hidden;min-width:0}
@@ -27,58 +27,146 @@ button,.upload{border:1px solid var(--line);border-radius:13px;background:#1a243
 footer{color:#718096;font-size:12px;text-align:center;padding:28px 12px}
 #viewer{position:fixed;inset:0;background:#000e;display:none;align-items:center;justify-content:center;padding:18px;z-index:5}
 #viewer.open{display:flex}#viewer img{max-width:100%;max-height:85vh;object-fit:contain}#close{position:absolute;right:16px;top:16px}
+#vaultGate{position:fixed;inset:0;z-index:20;background:radial-gradient(ellipse at top,#18263c,#080b11 65%);display:flex;align-items:center;justify-content:center;padding:20px}
+.gate-card{width:min(100%,420px);background:#121a27;border:1px solid #2b3b52;border-radius:22px;padding:26px;box-shadow:0 20px 80px #0008}
+.gate-card h2{margin:0 0 8px;font-size:23px}.gate-card p{font-size:14px;margin-bottom:18px}
+.gate-card input{width:100%;background:#090f19;border:1px solid #34445c;border-radius:12px;color:white;padding:14px;font:inherit;margin:7px 0 12px}
+.gate-card button{width:100%;margin-top:8px}.gate-error{color:#ffaaaa;font-size:13px;min-height:20px;margin-top:10px}
+.gate-mark{font-size:34px;margin-bottom:10px}.hidden{display:none!important}
 @media(min-width:700px){.grid{grid-template-columns:repeat(auto-fill,minmax(190px,1fr))}.item img{height:190px}}
 </style>
 </head>
 <body>
-<header><h1>私人圖片庫</h1><p>簡單保存、整理你自己的圖片。</p></header>
-<main>
-<div class="notice">🔒 <b>裝置私人儲存</b><br>圖片保存在目前這台裝置的瀏覽器資料庫，不會上傳到公開圖床或雲端。換手機或清除瀏覽器資料前，請先匯出備份。</div>
+<div id="vaultGate">
+ <div class="gate-card">
+  <div class="gate-mark">🔐</div>
+  <h2 id="gateTitle">私人圖片庫</h2>
+  <p id="gateText">輸入密碼以解鎖你的加密圖片庫。</p>
+  <form id="gateForm">
+   <input id="password" type="password" autocomplete="current-password" placeholder="密碼" minlength="8" required>
+   <input id="confirmPassword" class="hidden" type="password" autocomplete="new-password" placeholder="再次輸入密碼" minlength="8">
+   <button class="primary" id="gateSubmit" type="submit">解鎖圖片庫</button>
+  </form>
+  <div class="gate-error" id="gateError" role="status"></div>
+  <p style="font-size:12px;margin:12px 0 0">密碼只用來在本機衍生加密金鑰，不會傳送到 GitHub。</p>
+ </div>
+</div>
+<header><h1>私人圖片庫</h1><p>使用密碼保護，圖片在本機加密保存。</p></header>
+<main id="app" class="hidden">
+<div class="notice">🔒 <b>AES-GCM 256 位元加密</b><br>圖片內容與檔名都會在寫入瀏覽器資料庫前加密。此版本仍是本機儲存，不會自動上傳雲端；請定期匯出加密備份。忘記密碼將無法還原圖片。</div>
 <div class="toolbar">
 <label class="upload primary">＋ 選擇圖片<input id="files" type="file" accept="image/*" multiple></label>
 <input class="search" id="search" type="search" placeholder="搜尋圖片名稱…">
-<button id="backup">匯出備份</button>
+<button id="backup">匯出加密備份</button>
 <label class="upload">匯入備份<input id="restore" type="file" accept="application/json,.json"></label>
+<button id="changePassword">修改密碼</button>
+<button id="lockNow">立即鎖定</button>
 </div>
 <div class="stats" id="stats">載入中…</div>
 <section class="grid" id="grid"><div class="empty">正在載入圖片庫…</div></section>
 </main>
-<footer>私人圖片庫 · 圖片只存在目前瀏覽器的本機儲存空間</footer>
+<footer>私人圖片庫 · 本機加密儲存 · 閒置 5 分鐘自動鎖定</footer>
 <div id="viewer"><button id="close">關閉 ✕</button><img id="large" alt="圖片預覽"></div>
 <script>
-const DB='private-image-saver', STORE='images'; let db, records=[];
+'use strict';
+const DB='private-image-saver', STORE='images', SETTINGS='settings', ITERATIONS=310000;
+let db, records=[], key=null, vault=null, idleTimer=null, objectUrls=[];
 const $=s=>document.querySelector(s);
-function openDB(){return new Promise((resolve,reject)=>{const r=indexedDB.open(DB,1);r.onupgradeneeded=()=>r.result.createObjectStore(STORE,{keyPath:'id',autoIncrement:true});r.onsuccess=()=>resolve(r.result);r.onerror=()=>reject(r.error)})}
-function req(mode,fn){return new Promise((resolve,reject)=>{const tx=db.transaction(STORE,mode),s=tx.objectStore(STORE),r=fn(s);r.onsuccess=()=>resolve(r.result);r.onerror=()=>reject(r.error)})}
-const readAll=()=>req('readonly',s=>s.getAll());
-const save=x=>req('readwrite',s=>s.add(x));
-const remove=id=>req('readwrite',s=>s.delete(id));
+const enc=new TextEncoder(), dec=new TextDecoder();
+const b64=buf=>{const a=new Uint8Array(buf);let s='';for(let i=0;i<a.length;i+=0x8000)s+=String.fromCharCode(...a.subarray(i,i+0x8000));return btoa(s)};
+const un64=s=>Uint8Array.from(atob(s),c=>c.charCodeAt(0));
+const random=n=>crypto.getRandomValues(new Uint8Array(n));
+function openDB(){return new Promise((resolve,reject)=>{const r=indexedDB.open(DB,2);r.onupgradeneeded=()=>{const d=r.result;if(!d.objectStoreNames.contains(STORE))d.createObjectStore(STORE,{keyPath:'id',autoIncrement:true});if(!d.objectStoreNames.contains(SETTINGS))d.createObjectStore(SETTINGS,{keyPath:'id'})};r.onsuccess=()=>resolve(r.result);r.onerror=()=>reject(r.error)})}
+function request(store,mode,fn){return new Promise((resolve,reject)=>{const tx=db.transaction(store,mode),r=fn(tx.objectStore(store));r.onsuccess=()=>resolve(r.result);r.onerror=()=>reject(r.error);tx.onabort=()=>reject(tx.error||new Error('資料庫操作失敗'))})}
+const readAll=()=>request(STORE,'readonly',s=>s.getAll());
+const putRecord=x=>request(STORE,'readwrite',s=>s.put(x));
+const removeRecord=id=>request(STORE,'readwrite',s=>s.delete(id));
+const getVault=()=>request(SETTINGS,'readonly',s=>s.get('vault'));
+const putVault=x=>request(SETTINGS,'readwrite',s=>s.put({...x,id:'vault'}));
+async function derive(password,salt){const material=await crypto.subtle.importKey('raw',enc.encode(password),'PBKDF2',false,['deriveKey']);return crypto.subtle.deriveKey({name:'PBKDF2',salt,iterations:ITERATIONS,hash:'SHA-256'},material,{name:'AES-GCM',length:256},false,['encrypt','decrypt'])}
+async function seal(data,k){const iv=random(12),cipher=await crypto.subtle.encrypt({name:'AES-GCM',iv},k,data);return {iv:b64(iv),cipher}}
+async function openSeal(iv,cipher,k){return crypto.subtle.decrypt({name:'AES-GCM',iv:un64(iv)},k,cipher)}
+async function encryptRecord(item,k,id=item.id){
+ const blob=item.blob instanceof Blob?item.blob:new Blob([item.blob],{type:item.type||'application/octet-stream'});
+ const meta={name:item.name||'圖片',type:item.type||blob.type||'application/octet-stream',size:blob.size,added:item.added||Date.now()};
+ const [data,info]=await Promise.all([seal(await blob.arrayBuffer(),k),seal(enc.encode(JSON.stringify(meta)),k)]);
+ return {id,encrypted:true,iv:data.iv,cipher:data.cipher,metaIv:info.iv,metaCipher:info.cipher};
+}
+async function decryptRecord(x,k){
+ if(!x.encrypted){return {id:x.id,name:x.name,size:x.size,type:x.type,added:x.added,blob:x.blob}}
+ const [bytes,metaBytes]=await Promise.all([openSeal(x.iv,x.cipher,k),openSeal(x.metaIv,x.metaCipher,k)]);
+ const m=JSON.parse(dec.decode(metaBytes));
+ return {id:x.id,...m,blob:new Blob([bytes],{type:m.type})};
+}
+async function verifyKey(k,v){try{return dec.decode(await openSeal(v.checkIv,v.checkCipher,k))==='private-image-saver-vault-ok'}catch{return false}}
+async function createVault(password){
+ const salt=random(16),k=await derive(password,salt),check=await seal(enc.encode('private-image-saver-vault-ok'),k);
+ return {key:k,meta:{version:2,salt:b64(salt),iterations:ITERATIONS,checkIv:check.iv,checkCipher:check.cipher}}
+}
+async function migrateAndUnlock(k,meta){
+ const raw=await readAll();
+ for(const x of raw){if(!x.encrypted)await putRecord(await encryptRecord(x,k,x.id))}
+ await putVault(meta);key=k;vault=meta;await loadRecords();unlockUI();
+}
+async function loadRecords(){const raw=await readAll();records=await Promise.all(raw.map(x=>decryptRecord(x,key)));render()}
+function unlockUI(){$('#vaultGate').classList.add('hidden');$('#app').classList.remove('hidden');resetIdle()}
+function lockUI(){key=null;records=[];objectUrls.forEach(URL.revokeObjectURL);objectUrls=[];$('#grid').replaceChildren();$('#app').classList.add('hidden');$('#vaultGate').classList.remove('hidden');$('#password').value='';$('#confirmPassword').value='';$('#gateTitle').textContent='圖片庫已鎖定';$('#gateText').textContent='輸入密碼以解鎖你的加密圖片庫。';$('#confirmPassword').classList.add('hidden');$('#gateSubmit').textContent='解鎖圖片庫';$('#gateError').textContent='';clearTimeout(idleTimer)}
+function resetIdle(){clearTimeout(idleTimer);idleTimer=setTimeout(()=>{if(key){lockUI();alert('因閒置 5 分鐘，圖片庫已自動鎖定。')}},5*60*1000)}
+['pointerdown','keydown','touchstart','scroll'].forEach(ev=>document.addEventListener(ev,()=>{if(key)resetIdle()},{passive:true}));
+$('#gateForm').onsubmit=async e=>{
+ e.preventDefault();const pass=$('#password').value,confirm=$('#confirmPassword').value,btn=$('#gateSubmit');$('#gateError').textContent='';
+ if(pass.length<8){$('#gateError').textContent='密碼至少需要 8 個字元。';return}
+ btn.disabled=true;btn.textContent='處理中…';
+ try{
+  if(!vault){if(pass!==confirm)throw Error('兩次輸入的密碼不一致。');const made=await createVault(pass);await migrateAndUnlock(made.key,made.meta)}
+  else{const k=await derive(pass,un64(vault.salt));if(!await verifyKey(k,vault))throw Error('密碼不正確，請再試一次。');await migrateAndUnlock(k,vault)}
+ }catch(err){$('#gateError').textContent=err.message||'操作失敗，請重試。'}
+ finally{btn.disabled=false;btn.textContent=vault?'解鎖圖片庫':'建立加密圖片庫'}
+};
+$('#password').addEventListener('input',()=>{if(!vault){$('#confirmPassword').classList.remove('hidden');$('#gateTitle').textContent='建立你的圖片庫密碼';$('#gateText').textContent='首次使用請設定至少 8 個字元的密碼。';$('#gateSubmit').textContent='建立並加密圖片庫'}});
 function fmt(n){if(n<1024)return n+' B';if(n<1048576)return (n/1024).toFixed(1)+' KB';return (n/1048576).toFixed(1)+' MB'}
 function render(){
- const q=$('#search').value.trim().toLowerCase(), shown=records.filter(x=>x.name.toLowerCase().includes(q));
- $('#stats').textContent=`共 ${records.length} 張圖片 · ${fmt(records.reduce((a,x)=>a+x.size,0))}`;
+ objectUrls.forEach(URL.revokeObjectURL);objectUrls=[];
+ const q=$('#search').value.trim().toLowerCase(),shown=records.filter(x=>x.name.toLowerCase().includes(q));
+ $('#stats').textContent='共 '+records.length+' 張圖片 · '+fmt(records.reduce((a,x)=>a+x.size,0));
  const grid=$('#grid');grid.replaceChildren();
  if(!shown.length){const e=document.createElement('div');e.className='empty';e.textContent=records.length?'找不到符合的圖片':'目前還沒有圖片，按「選擇圖片」開始保存。';grid.append(e);return}
  shown.forEach(x=>{
   const card=document.createElement('article');card.className='item';
-  const img=document.createElement('img');img.alt=x.name;const url=URL.createObjectURL(x.blob);img.src=url;img.onclick=()=>{$('#large').src=url;$('#viewer').classList.add('open')};
-  const meta=document.createElement('div');meta.className='meta';
-  const name=document.createElement('div');name.className='name';name.textContent=x.name;name.title=x.name;
+  const img=document.createElement('img');img.alt=x.name;const url=URL.createObjectURL(x.blob);objectUrls.push(url);img.src=url;img.onclick=()=>{$('#large').src=url;$('#viewer').classList.add('open')};
+  const meta=document.createElement('div');meta.className='meta';const name=document.createElement('div');name.className='name';name.textContent=x.name;name.title=x.name;
   const actions=document.createElement('div');actions.className='item-actions';
   const dl=document.createElement('button');dl.textContent='下載';dl.onclick=()=>{const a=document.createElement('a');a.href=url;a.download=x.name;a.click()};
-  const del=document.createElement('button');del.textContent='刪除';del.className='danger';del.onclick=async()=>{if(confirm(`確定刪除「${x.name}」？`)){await remove(x.id);records=await readAll();render()}};
+  const del=document.createElement('button');del.textContent='刪除';del.className='danger';del.onclick=async()=>{if(confirm('確定刪除「'+x.name+'」？')){await removeRecord(x.id);records=records.filter(v=>v.id!==x.id);render()}};
   actions.append(dl,del);meta.append(name,actions);card.append(img,meta);grid.append(card);
  });
 }
-$('#files').onchange=async e=>{for(const f of [...e.target.files]){if(!f.type.startsWith('image/'))continue;await save({name:f.name,size:f.size,type:f.type,added:Date.now(),blob:f})}records=await readAll();render();e.target.value=''};
+$('#files').onchange=async e=>{try{for(const f of [...e.target.files]){if(!f.type.startsWith('image/'))continue;const raw={name:f.name,size:f.size,type:f.type,added:Date.now(),blob:f};const encrypted=await encryptRecord(raw,key);await putRecord(encrypted)}await loadRecords()}catch(err){alert('保存失敗：'+err.message)}e.target.value=''};
 $('#search').oninput=render;
 $('#close').onclick=()=>$('#viewer').classList.remove('open');
 $('#viewer').onclick=e=>{if(e.target.id==='viewer')$('#viewer').classList.remove('open')};
-$('#backup').onclick=async()=>{
- const data=[];for(const x of records){const b=await new Promise((res,rej)=>{const r=new FileReader();r.onload=()=>res(r.result);r.onerror=rej;r.readAsDataURL(x.blob)});data.push({name:x.name,type:x.type,size:x.size,data:b})}
- const blob=new Blob([JSON.stringify({format:'private-image-saver-v1',images:data})],{type:'application/json'}),url=URL.createObjectURL(blob),a=document.createElement('a');a.href=url;a.download='私人圖片庫備份.json';a.click();URL.revokeObjectURL(url)
+$('#lockNow').onclick=()=>lockUI();
+$('#changePassword').onclick=async()=>{
+ const p=prompt('請輸入新的圖片庫密碼（至少 8 個字元）：');if(p===null)return;if(p.length<8){alert('密碼至少需要 8 個字元。');return}
+ const confirmP=prompt('請再次輸入新密碼：');if(confirmP!==p){alert('兩次密碼不一致，沒有修改。');return}
+ try{const made=await createVault(p);for(const x of records)await putRecord(await encryptRecord(x,made.key,x.id));await putVault(made.meta);key=made.key;vault=made.meta;alert('密碼已修改，所有圖片已使用新金鑰重新加密。');resetIdle()}catch(err){alert('修改密碼失敗：'+err.message)}
 };
-$('#restore').onchange=async e=>{const f=e.target.files[0];if(!f)return;try{const j=JSON.parse(await f.text());if(j.format!=='private-image-saver-v1'||!Array.isArray(j.images))throw Error('格式錯誤');for(const x of j.images){const blob=await (await fetch(x.data)).blob();await save({name:x.name,size:blob.size,type:x.type,added:Date.now(),blob})}records=await readAll();render();alert('備份匯入完成')}catch(err){alert('匯入失敗：'+err.message)}e.target.value=''};
-(async()=>{try{db=await openDB();records=await readAll();render();if('serviceWorker'in navigator&&location.protocol.startsWith('http'))navigator.serviceWorker.register('./sw.js').catch(()=>{})}catch(e){$('#stats').textContent='無法開啟本機資料庫';$('#grid').innerHTML='<div class="empty">請使用最新版 Chrome 或 Samsung Internet，並透過 HTTPS 網址開啟。</div>'}})();
+$('#backup').onclick=async()=>{
+ try{const raw=await readAll(),packed=raw.map(x=>({id:x.id,encrypted:true,iv:x.iv,cipher:b64(x.cipher),metaIv:x.metaIv,metaCipher:b64(x.metaCipher)}));
+ const payload={format:'private-image-saver-encrypted-v2',vault:{version:vault.version,salt:vault.salt,iterations:vault.iterations,checkIv:vault.checkIv,checkCipher:b64(vault.checkCipher)},records:packed};
+ const blob=new Blob([JSON.stringify(payload)],{type:'application/json'}),url=URL.createObjectURL(blob),a=document.createElement('a');a.href=url;a.download='私人圖片庫_加密備份.json';a.click();URL.revokeObjectURL(url)
+ }catch(err){alert('備份失敗：'+err.message)}
+};
+$('#restore').onchange=async e=>{
+ const file=e.target.files[0];if(!file)return;
+ try{const j=JSON.parse(await file.text());if(j.format!=='private-image-saver-encrypted-v2'||!Array.isArray(j.records)||!j.vault)throw Error('這不是支援的加密備份檔。');
+ const pass=prompt('請輸入「這份備份建立時」使用的密碼：');if(pass===null)return;
+ const bk=await derive(pass,un64(j.vault.salt)),bv={...j.vault,checkCipher:un64(j.vault.checkCipher)};
+ if(!await verifyKey(bk,bv))throw Error('備份密碼不正確。');
+ let count=0;for(const x of j.records){const plain=await decryptRecord({...x,cipher:un64(x.cipher),metaCipher:un64(x.metaCipher)},bk);const next=await encryptRecord(plain,key);await putRecord(next);count++}
+ await loadRecords();alert('已匯入 '+count+' 張圖片。')
+ }catch(err){alert('匯入失敗：'+err.message)}finally{e.target.value=''}
+};
+(async()=>{try{if(!crypto.subtle)throw Error('目前瀏覽器不支援 Web Crypto，請使用 HTTPS 的最新版 Samsung Internet 或 Chrome。');db=await openDB();vault=await getVault();if(vault){$('#gateTitle').textContent='私人圖片庫';$('#gateText').textContent='輸入密碼以解鎖你的加密圖片庫。';$('#gateSubmit').textContent='解鎖圖片庫'}else{$('#confirmPassword').classList.remove('hidden');$('#gateTitle').textContent='建立你的圖片庫密碼';$('#gateText').textContent='首次使用請設定至少 8 個字元的密碼。';$('#gateSubmit').textContent='建立加密圖片庫'}if('serviceWorker'in navigator&&location.protocol.startsWith('http'))navigator.serviceWorker.register('./sw.js').catch(()=>{})}catch(e){$('#gateError').textContent=e.message||'無法開啟本機資料庫。'}})();
 </script>
 </body></html>
