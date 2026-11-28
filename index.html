@@ -83,6 +83,7 @@ const putRecord=x=>request(STORE,'readwrite',s=>s.put(x));
 const removeRecord=id=>request(STORE,'readwrite',s=>s.delete(id));
 const getVault=()=>request(SETTINGS,'readonly',s=>s.get('vault'));
 const putVault=x=>request(SETTINGS,'readwrite',s=>s.put({...x,id:'vault'}));
+function commitVault(encryptedRecords,meta){return new Promise((resolve,reject)=>{const tx=db.transaction([STORE,SETTINGS],'readwrite'),images=tx.objectStore(STORE);encryptedRecords.forEach(x=>images.put(x));tx.objectStore(SETTINGS).put({...meta,id:'vault'});tx.oncomplete=()=>resolve();tx.onerror=()=>reject(tx.error);tx.onabort=()=>reject(tx.error||new Error('加密資料寫入中斷'))})}
 async function derive(password,salt){const material=await crypto.subtle.importKey('raw',enc.encode(password),'PBKDF2',false,['deriveKey']);return crypto.subtle.deriveKey({name:'PBKDF2',salt,iterations:ITERATIONS,hash:'SHA-256'},material,{name:'AES-GCM',length:256},false,['encrypt','decrypt'])}
 async function seal(data,k){const iv=random(12),cipher=await crypto.subtle.encrypt({name:'AES-GCM',iv},k,data);return {iv:b64(iv),cipher}}
 async function openSeal(iv,cipher,k){return crypto.subtle.decrypt({name:'AES-GCM',iv:un64(iv)},k,cipher)}
@@ -104,9 +105,9 @@ async function createVault(password){
  return {key:k,meta:{version:2,salt:b64(salt),iterations:ITERATIONS,checkIv:check.iv,checkCipher:check.cipher}}
 }
 async function migrateAndUnlock(k,meta){
- const raw=await readAll();
- for(const x of raw){if(!x.encrypted)await putRecord(await encryptRecord(x,k,x.id))}
- await putVault(meta);key=k;vault=meta;await loadRecords();unlockUI();
+ const raw=await readAll(),encrypted=[];
+ for(const x of raw)encrypted.push(x.encrypted?x:await encryptRecord(x,k,x.id));
+ await commitVault(encrypted,meta);key=k;vault=meta;await loadRecords();unlockUI();
 }
 async function loadRecords(){const raw=await readAll();records=await Promise.all(raw.map(x=>decryptRecord(x,key)));render()}
 function unlockUI(){$('#vaultGate').classList.add('hidden');$('#app').classList.remove('hidden');resetIdle()}
@@ -149,7 +150,7 @@ $('#lockNow').onclick=()=>lockUI();
 $('#changePassword').onclick=async()=>{
  const p=prompt('請輸入新的圖片庫密碼（至少 8 個字元）：');if(p===null)return;if(p.length<8){alert('密碼至少需要 8 個字元。');return}
  const confirmP=prompt('請再次輸入新密碼：');if(confirmP!==p){alert('兩次密碼不一致，沒有修改。');return}
- try{const made=await createVault(p);for(const x of records)await putRecord(await encryptRecord(x,made.key,x.id));await putVault(made.meta);key=made.key;vault=made.meta;alert('密碼已修改，所有圖片已使用新金鑰重新加密。');resetIdle()}catch(err){alert('修改密碼失敗：'+err.message)}
+ try{const made=await createVault(p),encrypted=[];for(const x of records)encrypted.push(await encryptRecord(x,made.key,x.id));await commitVault(encrypted,made.meta);key=made.key;vault=made.meta;alert('密碼已修改，所有圖片已使用新金鑰重新加密。');resetIdle()}catch(err){alert('修改密碼失敗：'+err.message)}
 };
 $('#backup').onclick=async()=>{
  try{const raw=await readAll(),packed=raw.map(x=>({id:x.id,encrypted:true,iv:x.iv,cipher:b64(x.cipher),metaIv:x.metaIv,metaCipher:b64(x.metaCipher)}));
